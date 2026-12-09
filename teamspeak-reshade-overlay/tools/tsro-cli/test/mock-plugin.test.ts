@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { LineFramer, decodeLine, encodeLine, type Envelope } from '../src/protocol.js';
+import { LineFramer, MAX_MESSAGE_BYTES, decodeLine, encodeLine, type Envelope } from '../src/protocol.js';
 import { MockPlugin } from '../src/mock-plugin.js';
 
 let counter = 0;
@@ -226,7 +226,7 @@ describe('mock plugin', () => {
 
     const bad = net.createConnection(endpoint);
     await new Promise<void>((resolve) => bad.once('connect', () => resolve()));
-    bad.write('x'.repeat(70000)); // no newline, ever
+    bad.write('x'.repeat(MAX_MESSAGE_BYTES + 4096)); // no newline, ever
     await waitFor(() => plugin.clientCount <= 1, 3000);
 
     plugin.addUser({ client_id: 12, unique_id: 'mock-dave=', nickname: 'Dave' });

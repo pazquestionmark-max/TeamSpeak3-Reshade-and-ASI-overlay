@@ -11,13 +11,13 @@ connected; each gets its own sequence stream and its own snapshot on connect.
 
 | Limit | Value | Enforced where |
 |---|---|---|
-| Max bytes per message | 65536 | `LineFramer` — while accumulating, so an unterminated flood is cut off early |
+| Max bytes per message | 2097152 (2 MiB) | `LineFramer` — while accumulating, so an unterminated flood is cut off early |
 | Max JSON nesting depth | 16 | `json::parse` |
 | Max array elements | 4096 | `json::parse` |
 | Max object members | 256 | `json::parse` |
 | Max string length | 8192 bytes | `json::parse` |
 | Max chat text length | 1024 chars (after clamp) | plugin, before serialising |
-| Max users per snapshot | 512 | plugin |
+| Max users per snapshot | 1024 | plugin |
 | Server→client queue depth | 256 messages | `IpcServer`, oldest dropped + resync |
 
 Exceeding a limit is a protocol error: the offending message is dropped, a counter is

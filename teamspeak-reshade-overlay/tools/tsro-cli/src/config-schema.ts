@@ -113,7 +113,7 @@ export const RULES: Readonly<Record<string, Rule>> = {
   'user_list.name_overflow': { kind: 'enum', values: OVERFLOW_MODES },
   'user_list.max_name_width': { kind: 'number', min: 20, max: 2000 },
   'user_list.min_font_scale': { kind: 'number', min: 0.2, max: 1 },
-  'user_list.max_visible_users': { kind: 'number', min: 1, max: 512, integer: true },
+  'user_list.max_visible_users': { kind: 'number', min: 1, max: 1024, integer: true },
   'user_list.indicator_gap': { kind: 'number', min: 0, max: 64 },
   'user_list.local_user_color': { kind: 'color' },
 

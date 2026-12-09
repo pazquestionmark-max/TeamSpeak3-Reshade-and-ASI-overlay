@@ -13,9 +13,9 @@ export const PROTOCOL_MIN = 1;
 export const PROTOCOL_MAX = 1;
 
 /** Must match shared/include/tsro/protocol.hpp; the limit tests assert they do. */
-export const MAX_MESSAGE_BYTES = 65536;
+export const MAX_MESSAGE_BYTES = 2 * 1024 * 1024;
 export const MAX_CHAT_CHARS = 1024;
-export const MAX_USERS_PER_SNAPSHOT = 512;
+export const MAX_USERS_PER_SNAPSHOT = 1024;
 export const HEARTBEAT_INTERVAL_MS = 2000;
 
 export const SERVER_MESSAGE_TYPES = [

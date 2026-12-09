@@ -239,7 +239,7 @@ a shipping configuration.
 
 ### 6.2 Wire format
 
-Newline-delimited JSON. One UTF-8 object per line, `\n` terminated, 64 KiB hard cap per message.
+Newline-delimited JSON. One UTF-8 object per line, `\n` terminated, 2 MiB hard cap per message (sized for a 1024-user snapshot).
 
 Chosen over a binary format because the entire message volume is a few hundred bytes per second
 — the format is nowhere near being a bottleneck — while being able to `type` the pipe traffic

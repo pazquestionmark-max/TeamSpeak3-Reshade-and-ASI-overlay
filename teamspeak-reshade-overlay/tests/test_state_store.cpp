@@ -452,7 +452,7 @@ TEST(state_store, an_oversized_snapshot_is_truncated) {
     Harness h;
     h.hello();
     std::vector<UserState> many;
-    for (int i = 0; i < 700; ++i) {
+    for (int i = 0; i < static_cast<int>(kMaxUsersPerSnapshot) + 200; ++i) {
         many.push_back(user(static_cast<std::uint16_t>(i), ("u" + std::to_string(i) + "=").c_str(),
                             "User"));
     }

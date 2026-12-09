@@ -976,3 +976,75 @@ TEST(layout, the_configured_friend_value_decides_who_is_a_friend) {
     cfg.user_list.teamspeak_friend_value = 0;
     CHECK(!resolve_user(u, cfg, 0.0f).is_friend);
 }
+
+TEST(layout, fitting_matches_a_glyph_by_glyph_reference) {
+    // fit_text binary-searches the break point instead of measuring every prefix (that was
+    // quadratic, every frame, for every name, chat line and toast). It must still pick exactly
+    // the break the old glyph-by-glyph scan picked.
+    const MeasureFn measure = [](std::string_view text, float size) {
+        float w = 0.0f;  // uneven widths: wide ASCII letters, narrow spaces, wider multi-byte
+        for (char c : text) {
+            const unsigned char b = static_cast<unsigned char>(c);
+            if ((b & 0xC0) == 0x80) continue;
+            w += size * (c == ' ' ? 0.3f : b >= 0x80 ? 0.9f : (b % 3 == 0 ? 0.7f : 0.5f));
+        }
+        return w;
+    };
+    const auto boundary = [](std::string_view t, std::size_t i) {
+        return i >= t.size() || (static_cast<unsigned char>(t[i]) & 0xC0) != 0x80;
+    };
+    const auto reference_wrap = [&](std::string_view text, float max_w, float size) {
+        std::vector<std::string> lines;
+        std::size_t start = 0;
+        while (start < text.size()) {
+            std::size_t best = start, last_space = std::string_view::npos;
+            for (std::size_t i = start + 1; i <= text.size(); ++i) {
+                if (!boundary(text, i)) continue;
+                if (measure(text.substr(start, i - start), size) > max_w) break;
+                best = i;
+                if (i < text.size() && text[i - 1] == ' ') last_space = i;
+            }
+            if (best == start) {
+                best = start + 1;
+                while (!boundary(text, best)) ++best;
+            }
+            const std::size_t cut =
+                last_space != std::string_view::npos && last_space > start ? last_space : best;
+            lines.emplace_back(text.substr(start, cut - start));
+            start = cut;
+            while (start < text.size() && text[start] == ' ') ++start;
+            if (lines.size() >= 8) break;
+        }
+        return lines;
+    };
+    const auto reference_ellipsis_keep = [&](std::string_view text, float budget, float size) {
+        std::size_t keep = 0;
+        for (std::size_t i = 1; budget > 0.0f && i <= text.size(); ++i) {
+            if (!boundary(text, i)) continue;
+            if (measure(text.substr(0, i), size) <= budget) keep = i;
+            else break;
+        }
+        return keep;
+    };
+
+    const char* pieces[] = {"a", "b", "c", " ", "\xC3\xA9", "\xE2\x82\xAC", "\xF0\x9F\x98\x80", "W"};
+    unsigned seed = 12345;
+    for (int round = 0; round < 400; ++round) {
+        std::string text;
+        const int len = 1 + static_cast<int>((seed = seed * 1103515245u + 12345u) >> 16) % 60;
+        for (int k = 0; k < len; ++k) {
+            text += pieces[((seed = seed * 1103515245u + 12345u) >> 16) % 8];
+        }
+        const float max_w = 4.0f + static_cast<float>(((seed = seed * 1103515245u + 12345u) >> 16) % 120);
+
+        const FittedText wrapped = fit_text(text, max_w, 10.0f, OverflowMode::Wrap, 1.0f, measure);
+        if (measure(text, 10.0f) > max_w) CHECK(wrapped.lines == reference_wrap(text, max_w, 10.0f));
+
+        const FittedText ell = fit_text(text, max_w, 10.0f, OverflowMode::Ellipsis, 1.0f, measure);
+        if (measure(text, 10.0f) > max_w) {
+            const float budget = max_w - measure("\xE2\x80\xA6", 10.0f);
+            CHECK_EQ(ell.text, text.substr(0, reference_ellipsis_keep(text, budget, 10.0f)) +
+                                   "\xE2\x80\xA6");
+        }
+    }
+}

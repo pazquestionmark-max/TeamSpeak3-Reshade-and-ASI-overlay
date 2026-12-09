@@ -74,6 +74,9 @@ struct ResolvedUser {
     bool show_background = false;
     Color background{};
     bool speaking = false;
+    /// The envelope value the speaking colours were blended at, so the renderer can tell when a
+    /// cached row needs re-resolving instead of recomputing the whole layout every frame.
+    float speaking_t = 0.0f;
     struct Indicator {
         IconShape shape = IconShape::Dot;
         Color color{};

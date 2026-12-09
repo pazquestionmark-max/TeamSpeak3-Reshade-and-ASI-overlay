@@ -15,6 +15,7 @@
 
 #include "tsro/config.hpp"
 #include "tsro/profile_store.hpp"
+#include "tsro/protocol.hpp"
 
 namespace {
 
@@ -139,9 +140,12 @@ int command_probe() {
 
     // The protocol constants the TypeScript side mirrors.
     tsro::json::Value limits{tsro::json::Object{}};
-    limits.set("max_message_bytes", tsro::json::Value(65536));
-    limits.set("max_chat_chars", tsro::json::Value(1024));
-    limits.set("max_users_per_snapshot", tsro::json::Value(512));
+    limits.set("max_message_bytes",
+               tsro::json::Value(static_cast<long long>(tsro::proto::kMaxMessageBytes)));
+    limits.set("max_chat_chars",
+               tsro::json::Value(static_cast<long long>(tsro::proto::kMaxChatChars)));
+    limits.set("max_users_per_snapshot",
+               tsro::json::Value(static_cast<long long>(tsro::proto::kMaxUsersPerSnapshot)));
     out.set("limits", std::move(limits));
 
     std::cout << out.dump() << "\n";
