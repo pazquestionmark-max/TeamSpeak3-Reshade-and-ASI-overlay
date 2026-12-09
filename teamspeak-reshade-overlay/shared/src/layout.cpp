@@ -53,6 +53,37 @@ void push_indicator(std::vector<ResolvedUser::Indicator>& out, const StateStyle&
     out.push_back(i);
 }
 
+bool is_boundary(std::string_view text, std::size_t i) noexcept {
+    return i >= text.size() || (static_cast<unsigned char>(text[i]) & 0xC0) != 0x80;
+}
+
+/// The largest codepoint boundary `end` in (from, text.size()] whose run text[from, end) still
+/// measures within `max_width`, or `from` if not even one glyph fits.
+///
+/// A binary search, so O(log n) measurements per call. Growing the run a glyph at a time and
+/// measuring each prefix was quadratic per name, chat line and toast, and ran every frame.
+/// Relies on width growing with length, which holds for advance-based measurement.
+std::size_t longest_fitting(std::string_view text, std::size_t from, float max_width,
+                            float font_size, const MeasureFn& measure) {
+    std::size_t lo = from;           // known to fit (empty run)
+    std::size_t hi = text.size();    // upper bound to test
+    while (lo < hi) {
+        std::size_t mid = lo + (hi - lo + 1) / 2;
+        while (mid > lo && !is_boundary(text, mid)) --mid;
+        if (mid == lo) {
+            // No boundary strictly between lo and mid: step to the next boundary above lo.
+            mid = lo + 1;
+            while (mid < hi && !is_boundary(text, mid)) ++mid;
+            if (measure(text.substr(from, mid - from), font_size) <= max_width) lo = mid;
+            else hi = lo;
+            continue;
+        }
+        if (measure(text.substr(from, mid - from), font_size) <= max_width) lo = mid;
+        else hi = mid - 1;
+    }
+    return lo;
+}
+
 }  // namespace
 
 Rect resolve_placement(const Placement& p, float w, float h, const Viewport& vp) noexcept {
@@ -127,16 +158,8 @@ FittedText fit_text(std::string_view text, float max_width, float font_size, Ove
             static constexpr std::string_view kEllipsis = "\xE2\x80\xA6";  // U+2026
             const float ell = measure(kEllipsis, font_size);
             const float budget = max_width - ell;
-            std::size_t keep = 0;
-            if (budget > 0.0f) {
-                for (std::size_t i = 1; i <= text.size(); ++i) {
-                    if (i < text.size() &&
-                        (static_cast<unsigned char>(text[i]) & 0xC0) == 0x80)
-                        continue;
-                    if (measure(text.substr(0, i), font_size) <= budget) keep = i;
-                    else break;
-                }
-            }
+            const std::size_t keep =
+                budget > 0.0f ? longest_fitting(text, 0, budget, font_size, measure) : 0;
             out.text = std::string(text.substr(0, keep));
             out.text.append(kEllipsis);
             out.truncated = true;
@@ -158,15 +181,14 @@ FittedText fit_text(std::string_view text, float max_width, float font_size, Ove
         case OverflowMode::Wrap: {
             std::size_t start = 0;
             while (start < text.size()) {
-                std::size_t best = start;
+                std::size_t best = longest_fitting(text, start, max_width, font_size, measure);
+                // Break after the last space inside the fitting run, if there is one.
                 std::size_t last_space = std::string_view::npos;
-                for (std::size_t i = start + 1; i <= text.size(); ++i) {
-                    if (i < text.size() &&
-                        (static_cast<unsigned char>(text[i]) & 0xC0) == 0x80)
-                        continue;
-                    if (measure(text.substr(start, i - start), font_size) > max_width) break;
-                    best = i;
-                    if (i < text.size() && text[i - 1] == ' ') last_space = i;
+                for (std::size_t i = std::min(best, text.size() - 1); i > start; --i) {
+                    if (text[i - 1] == ' ') {
+                        last_space = i;
+                        break;
+                    }
                 }
                 if (best == start) {
                     // A single glyph wider than the box: emit it anyway to guarantee progress.
@@ -290,6 +312,7 @@ ResolvedUser resolve_user(const UserState& u, const Config& cfg, float speaking_
         // The animation envelope blends between the resting and speaking colours rather than
         // switching, so a short burst does not flash.
         const float t = std::clamp(speaking_intensity, 0.0f, 1.0f);
+        r.speaking_t = t;
         r.name_color = Color{
             static_cast<std::uint8_t>(r.name_color.r + (base.r - r.name_color.r) * t),
             static_cast<std::uint8_t>(r.name_color.g + (base.g - r.name_color.g) * t),

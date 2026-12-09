@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -43,8 +44,13 @@ constexpr std::uint32_t kLatinLast = 0xFF;
 
 constexpr int kMinPx = 6;
 constexpr int kMaxPx = 96;
-constexpr std::size_t kMaxAtlases = 5;   ///< title, list, notifications, chat, and one spare
+constexpr std::size_t kMaxAtlases = 8;   ///< title, list, overflow, notifications, chat, spares
 constexpr int kMaxAtlasDim = 2048;
+/// An atlas drawn with in the last this-many frames is never evicted. Evicting a size that is
+/// still on screen made two sizes take turns: each frame one was re-rasterised and re-uploaded
+/// to the GPU, which is what tanked the frame rate in busy channels (the "+N more" line and a
+/// channel-switch toast each bring a size of their own).
+constexpr std::uint64_t kEvictAfterFrames = 120;
 
 /// Decodes one UTF-8 sequence. Returns the codepoint and advances `i`. Invalid bytes decode to
 /// U+FFFD and consume one byte, so a malformed nickname cannot desynchronise the caller.
@@ -140,6 +146,9 @@ struct FontEngine::Impl {
         std::unordered_map<std::uint32_t, Glyph> glyphs;
         std::vector<std::uint32_t> pending;   ///< codepoints asked for but not yet baked
         bool dirty = true;
+        /// A bake failed (atlas would not fit, device refused). Not retried: retrying rasterised
+        /// every glyph again each frame and failed the same way. Cleared by a font change.
+        bool failed = false;
         std::uint64_t texture_handle = 0;
         reshade::api::resource texture{};
         reshade::api::resource_view view{};
@@ -230,6 +239,18 @@ struct FontEngine::Impl {
         return true;
     }
 
+    /// The baked atlas closest in size to `px`, or nullptr if none is baked yet. Callers already
+    /// scale by px / atlas->px, so a near size draws correctly, just baked a little off-size.
+    Atlas* nearest_live(int px) {
+        Atlas* best = nullptr;
+        for (auto& [size, a] : atlases) {
+            if (a.texture_handle == 0) continue;
+            if (best == nullptr || std::abs(size - px) < std::abs(best->px - px)) best = &a;
+        }
+        if (best != nullptr) best->used_frame = frame;
+        return best;
+    }
+
     Atlas* atlas_for(int px) {
         auto it = atlases.find(px);
         if (it != atlases.end()) {
@@ -237,12 +258,14 @@ struct FontEngine::Impl {
             return &it->second;
         }
         if (!face_loaded) return nullptr;
-        // Evict the least recently used size rather than growing without bound.
+        // Evict the least recently used size rather than growing without bound -- but only one
+        // that has gone idle. If every slot is in use, draw with the closest baked size scaled.
         while (atlases.size() >= kMaxAtlases) {
             auto oldest = atlases.begin();
             for (auto i = atlases.begin(); i != atlases.end(); ++i) {
                 if (i->second.used_frame < oldest->second.used_frame) oldest = i;
             }
+            if (frame - oldest->second.used_frame < kEvictAfterFrames) return nearest_live(px);
             if (device != nullptr) {
                 if (oldest->second.view.handle != 0) device->destroy_resource_view(oldest->second.view);
                 if (oldest->second.texture.handle != 0) device->destroy_resource(oldest->second.texture);
@@ -360,6 +383,7 @@ struct FontEngine::Impl {
         }
         if (!fits) {
             error = "font atlas does not fit at this size";
+            a.failed = true;
             return false;
         }
 
@@ -411,6 +435,7 @@ struct FontEngine::Impl {
         if (!device->create_resource(desc, &initial,
                                      reshade::api::resource_usage::shader_resource, &texture)) {
             error = "the graphics device refused the font texture";
+            a.failed = true;
             return false;
         }
         if (!device->create_resource_view(
@@ -419,6 +444,7 @@ struct FontEngine::Impl {
                 &view)) {
             device->destroy_resource(texture);
             error = "the graphics device refused the font texture view";
+            a.failed = true;
             return false;
         }
 
@@ -549,7 +575,7 @@ void FontEngine::begin_frame(reshade::api::device* device) {
     if (!impl_->face_loaded || device == nullptr) return;
     // One rebuild per frame: a font or size change costs a hitch, never a stall.
     for (auto& [px, atlas] : impl_->atlases) {
-        if (atlas.dirty || !atlas.pending.empty()) {
+        if (!atlas.failed && (atlas.dirty || !atlas.pending.empty())) {
             impl_->rebuild(atlas);
             break;
         }
@@ -598,7 +624,7 @@ float FontEngine::measure(std::string_view text, float px) {
         const auto it = atlas->glyphs.find(cp);
         if (it == atlas->glyphs.end()) {
             const auto fallback = atlas->glyphs.find('?');
-            atlas->pending.push_back(cp);
+            if (!atlas->failed) atlas->pending.push_back(cp);
             width += fallback == atlas->glyphs.end() ? static_cast<float>(atlas->px) * 0.5f
                                                      : fallback->second.advance;
             continue;
@@ -637,7 +663,7 @@ void FontEngine::draw(ImDrawList* dl, float x, float y, float px, std::uint32_t 
         const std::uint32_t cp = next_codepoint(text, i);
         auto it = atlas->glyphs.find(cp);
         if (it == atlas->glyphs.end()) {
-            atlas->pending.push_back(cp);
+            if (!atlas->failed) atlas->pending.push_back(cp);
             it = atlas->glyphs.find('?');
             if (it == atlas->glyphs.end()) {
                 pen += static_cast<float>(atlas->px) * 0.5f * scale;

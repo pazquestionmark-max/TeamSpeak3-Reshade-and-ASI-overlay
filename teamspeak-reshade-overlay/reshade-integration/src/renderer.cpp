@@ -476,6 +476,8 @@ void Renderer::draw_users(ImDrawList* dl, const Config& config, const LayoutResu
         6.28318530718f;
 
     for (const UserRowLayout& row : users.rows) {
+        // A very long roster runs off the screen; rows nobody can see cost nothing.
+        if (row.rect.bottom() < 0.0f || row.rect.y > layout.viewport.height) continue;
         const ResolvedUser& resolved = row.resolved;
         float row_alpha = opacity * resolved.entry_opacity;
 
@@ -971,22 +973,33 @@ void Renderer::draw(ImDrawList* dl, const Config& config, const OverlayFrame& fr
     // Speaking envelopes advance every frame regardless of whether the layout is recomputed, so
     // the ramp stays smooth even when nothing else changed.
     envelope_.set_config(config.animation.speaking_attack_ms, config.animation.speaking_release_ms);
+    // Only users who are talking or still fading out are fed in. Feeding the whole roster copied
+    // every unique id each frame and made the envelope's bookkeeping quadratic in channel size;
+    // a silent user reads as intensity 0 either way.
     talking_scratch_.clear();
-    talking_scratch_.reserve(state.users.size());
     for (const UserState& user : state.users) {
-        talking_scratch_.emplace_back(user.unique_id, user.talking);
+        if (user.talking || envelope_.intensity(user.unique_id) > 0.0f) {
+            talking_scratch_.emplace_back(user.unique_id, user.talking);
+        }
     }
     envelope_.update(talking_scratch_, dt);
 
     notifications_.tick(now_ms, config);
 
+    // The layout is rebuilt only when its inputs change. It used to be rebuilt every frame while
+    // anyone was talking -- in a busy channel that is every frame -- just to animate the
+    // speaking colour; that animation is now applied to the cached rows below.
+    //
+    // `&state != last_state_` also covers a new triple-buffer slot and entering or leaving the
+    // preview: the cached rows point into the state they were built from.
     const std::uint64_t config_hash = layout_hash(config);
     const bool viewport_changed = std::fabs(layout_.viewport.width - viewport.width) > 0.5f ||
                                   std::fabs(layout_.viewport.height - viewport.height) > 0.5f;
     const bool needs_layout = layout_dirty_ || viewport_changed ||
                               config_hash != last_config_hash_ ||
-                              frame.revision != last_revision_ || preview != nullptr ||
-                              state.talking_count() > 0;
+                              frame.revision != last_revision_ || &state != last_state_ ||
+                              preview != nullptr ||
+                              config.user_list.name_overflow == OverflowMode::Scroll;
 
     if (needs_layout) {
         const MeasureFn measure = [](std::string_view text, float size) {
@@ -1000,7 +1013,18 @@ void Renderer::draw(ImDrawList* dl, const Config& config, const OverlayFrame& fr
         layout_dirty_ = false;
         last_config_hash_ = config_hash;
         last_revision_ = frame.revision;
+        last_state_ = &state;
         ++stats_.layouts;
+    } else {
+        // Speaking colours ramp with the envelope. Re-resolve just those rows, and only while
+        // the ramp is still moving; geometry does not depend on it.
+        for (UserRowLayout& row : layout_.users.rows) {
+            if (!row.resolved.speaking || row.resolved.user == nullptr) continue;
+            const float t = envelope_.intensity(row.resolved.user->unique_id);
+            if (t != row.resolved.speaking_t) {
+                row.resolved = resolve_user(*row.resolved.user, config, t);
+            }
+        }
     }
 
     const auto laid_out = std::chrono::steady_clock::now();

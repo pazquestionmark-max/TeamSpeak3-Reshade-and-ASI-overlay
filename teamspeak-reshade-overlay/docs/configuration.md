@@ -149,7 +149,7 @@ An unrecognised placeholder is drawn literally, so a typo is visible rather than
 | `name_overflow` | `clip`, `ellipsis`, `wrap`, `shrink`, `scroll` | `ellipsis` | How a long name is handled |
 | `max_name_width` | 20–2000 | `180` | |
 | `min_font_scale` | 0.2–1 | `0.75` | Floor for `shrink` |
-| `max_visible_users` | 1–512 | `24` | |
+| `max_visible_users` | 1–1024 | `24` | |
 | `show_overflow_count` | bool | `true` | The "+N more" line |
 | `indicator_gap` | 0–64 | `6` | |
 

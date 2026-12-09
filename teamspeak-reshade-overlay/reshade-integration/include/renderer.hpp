@@ -122,6 +122,7 @@ private:
     std::int64_t last_frame_ms_ = 0;
     std::int64_t last_activity_ms_ = 0;
     std::uint64_t last_config_hash_ = 0;
+    const OverlayState* last_state_ = nullptr;   ///< the state layout_'s rows point into
 
     // Reused across frames so a steady-state frame performs no allocation.
     std::vector<std::pair<std::string, bool>> talking_scratch_;

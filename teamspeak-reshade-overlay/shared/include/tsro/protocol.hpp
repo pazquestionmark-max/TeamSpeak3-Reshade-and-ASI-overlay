@@ -15,9 +15,12 @@ namespace tsro::proto {
 inline constexpr int kProtocolVersion = 1;
 inline constexpr int kProtocolMin = 1;
 inline constexpr int kProtocolMax = 1;
-inline constexpr std::size_t kMaxMessageBytes = 65536;
+/// Sized for the largest snapshot: ~350 bytes per user typically, ~1 KiB with every text field
+/// at TeamSpeak's own maximum, times kMaxUsersPerSnapshot. At 64 KiB a channel of ~180 users
+/// produced a snapshot the client had to reject, and the link dropped and reconnected forever.
+inline constexpr std::size_t kMaxMessageBytes = 2 * 1024 * 1024;
 inline constexpr std::size_t kMaxChatChars = 1024;
-inline constexpr std::size_t kMaxUsersPerSnapshot = 512;
+inline constexpr std::size_t kMaxUsersPerSnapshot = 1024;
 inline constexpr int kHeartbeatIntervalMs = 2000;
 
 enum class MessageType {
