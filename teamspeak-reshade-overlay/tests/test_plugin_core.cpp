@@ -2,6 +2,7 @@
 // Exercises the plugin's event collection against a scripted TeamSpeak client, with a real
 // OverlayClient consuming the far end of a real socket. These tests cover the integration matrix
 // in docs/testing.md §1 that can be automated without a TeamSpeak installation.
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <string>
